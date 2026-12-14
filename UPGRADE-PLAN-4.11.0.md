@@ -236,3 +236,16 @@ ssh beryl "cat /etc/glversion; /etc/init.d/sing-box status; pgrep -f xray-panel-
 - **5 ГГц txpower=10 первые минуты после загрузки** — поведение прошивки (возврат к 100 в момент «ntp been valid» у gl-repeater), не ручная правка; см. HOME-INFRA §5.3b.
 - **Проверка скриптом сообщества** (`gl-helper-triage.sh` 2.55, `--check --no-report`): IOC=0; учётка `stubby` — служебная (`stubby-vpn`), `/usr/bin/login` создаёт прошивка.
 - **SSID/пароли возвращены 25.11 16:28** к `XXXX.24` / `XXX.52` из снапшота 27.10 (сбросились на заводские после работы mesh-узлом); состояние сетей и регион US не менялись — `HOME-INFRA.md` §5.3b. Снапшот после: `beryl-mt3000-20261125-123024Z`.
+
+---
+
+## 12. Апгрейд Beryl AX 4.11.2 → 4.11.4 (2026-12-14)
+
+Разбор раунда (оба роутера) — `flint2-xray-web-console/HOME-INFRA.md` §5.1l.
+
+- **Повод:** 4.11.4 пере-закрывает `vdb-submit-1112986` + hardening rtty, «unresolved in firmware 4.11.3» — тот же ID, что 4.11.2 объявляла закрытым. 4.11.3 на AX пропущена.
+- **Перед:** `backups/beryl-mt3000-20261214-082603Z.tar.gz` (Mac plaintext + R2 `.enc`) и самоснапшот `beryl-self-mt3000-20261214-082346Z.enc` (`beryl-config-backup --force`); образ `fw/mt3000-4.11.4_release1-1226-1210-1796883998.tar`, sha256 `69a3755d6d0642371ac755d28ea81a0ae34bb4f806ee4d93e5bb4ee785669dc8` (сверен с `/tmp/firmware_sha256`).
+- **Апгрейд:** RPC `upgrade_online {keep_config:true, keep_package:true}`, 12:27:18 → 12:28:50 (1 мин 32 с).
+- **После:** `deploy/install.sh beryl-ax` → `scripts/restore-after-upgrade.sh --host beryl-ax`. SSID `XXXX.24`/`XXX.52`, cron 2, mesh 0 — как было. `AdGuardHome: down` в smoke — штатно для AX (`enabled=0` и до прошивки). Keep-list 192 → 180, наши пути целы (10 при пороге 7). Пост-снапшоты `…-083045Z` и `…-083113Z`.
+- **ГРАБЛЯ:** в сборке MT3000 4.11.4 `gl-sdk4-cloud` остался **git-2026.327** (на flint2 после 4.11.4 — 344), `gl-sdk4-wg-client` — 323 против 344. Из ~124 пакетов `gl-sdk4-*` 118 идентичны, так что это не платформенное различие: заявленный фикс rtty на AX не подтверждается. Снять вопрос можно только выключением GoodCloud.
+- **Откат:** `fw/mt3000-4.11.2_release1-1222-1124-1795496384.tar` (Local Upgrade + Keep Settings), затем restore-скрипт.
