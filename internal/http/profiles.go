@@ -416,7 +416,7 @@ func (s *Server) handleProfileDelete(w nethttp.ResponseWriter, r *nethttp.Reques
 
 // handleProfileDelay measures latency through a specific profile by
 // asking sing-box's clash-API to time an HTTP request via that
-// outbound. Defaults: gstatic 204 endpoint, 5s timeout. Sing-box
+// outbound. Defaults: gstatic, then Yandex; 5s timeout each. Sing-box
 // must be running and the outbound must be in its current config —
 // since our render always includes every saved profile, that's
 // always true after at least one activation has happened.
@@ -452,9 +452,11 @@ func (s *Server) handleProfileDelay(w nethttp.ResponseWriter, r *nethttp.Request
 		return
 	}
 
-	testURL := r.URL.Query().Get("url")
-	if testURL == "" {
-		testURL = "https://www.gstatic.com/generate_204"
+	// Servers located in Russia often can't reach Google, so Yandex is
+	// tried before declaring a profile dead.
+	testURLs := []string{"https://www.gstatic.com/generate_204", "https://yandex.ru/robots.txt"}
+	if u := r.URL.Query().Get("url"); u != "" {
+		testURLs = []string{u}
 	}
 	timeoutMs := 5000
 	if v := r.URL.Query().Get("timeout"); v != "" {
@@ -464,11 +466,16 @@ func (s *Server) handleProfileDelay(w nethttp.ResponseWriter, r *nethttp.Request
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(),
-		time.Duration(timeoutMs+2000)*time.Millisecond)
+		time.Duration(len(testURLs)*timeoutMs+2000)*time.Millisecond)
 	defer cancel()
 
 	tag := singbox.TagOf(prof)
-	delay, err := s.Clash.ProxyDelay(ctx, tag, testURL, timeoutMs)
+	var delay int
+	for _, u := range testURLs {
+		if delay, err = s.Clash.ProxyDelay(ctx, tag, u, timeoutMs); err == nil {
+			break
+		}
+	}
 	if err != nil {
 		writeJSON(w, nethttp.StatusOK, map[string]any{
 			"id":    id,

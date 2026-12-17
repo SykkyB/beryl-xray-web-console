@@ -140,7 +140,8 @@ func (s *Server) handleScanStart(w nethttp.ResponseWriter, r *nethttp.Request) {
 	s.ScanRegistry.mu.Lock()
 	if cur := s.ScanRegistry.current; cur != nil {
 		cur.mu.RLock()
-		running := cur.stage != "done" && cur.stage != "cancelled" && cur.stage != "error"
+		running := cur.stage != "done" && cur.stage != "cancelled" &&
+			cur.stage != "error" && cur.stage != "timed_out"
 		cur.mu.RUnlock()
 		if running {
 			s.ScanRegistry.mu.Unlock()
@@ -489,7 +490,7 @@ func fetchSource(ctx context.Context, src Source) (body []byte, meta SourceMeta,
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		meta.LastStatus = "error"
-		meta.LastError = fmt.Sprintf("http %d %s", resp.StatusCode, resp.Status)
+		meta.LastError = "http " + resp.Status
 		return nil, meta, errors.New(meta.LastError)
 	}
 	const maxBytes = 32 << 20 // 32 MB hard cap on a single source

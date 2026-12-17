@@ -208,8 +208,13 @@
                         <input type="text" name="loc" placeholder="https://… URL or /absolute/path on router" required>
                         <button type="submit" class="btn-action">Add</button>
                     </form>
+                    <form class="add-source-form" id="upload-source-form">
+                        <input type="text" name="name" placeholder="Name (default: file name)">
+                        <input type="file" name="file" accept=".txt,.list,.conf,text/plain" required>
+                        <button type="submit" class="btn-action">Upload</button>
+                    </form>
                     <p class="hint">
-                        Sources are vless:// URL lists (one per line). Built-in presets can be enabled/disabled but not removed. Use http(s):// for a remote list or an absolute path for a file already on the router.
+                        Sources are vless:// URL lists (one per line). Upload a .txt from this computer to scan it like any other source. Built-in presets can be disabled or pointed at another URL (Edit) but not removed. Use http(s):// for a remote list or an absolute path for a file already on the router.
                     </p>
                 </div>
             </section>

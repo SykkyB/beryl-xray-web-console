@@ -736,6 +736,23 @@ code {
     text-overflow: ellipsis;
 }
 
+.source-edit-form {
+    grid-area: loc;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.source-edit-form input[type="text"] {
+    flex: 1 1 260px;
+    min-width: 0;
+    background: var(--bg-elev);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+}
+
 .add-source-form {
     display: grid;
     grid-template-columns: minmax(140px, 1fr) 2fr auto;

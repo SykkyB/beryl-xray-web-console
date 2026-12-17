@@ -86,17 +86,17 @@ var preferredOrder = []string{
 // convention so -source flag values stay forgiving.
 var sourcePresets = map[string][]string{
 	// kort0881/vpn-vless-configs-russia layout (verified against the
-	// repo's GitHub-API listing on 2026-04-28):
-	//   githubmirror/clean/vless.txt    — full mirror, every region
-	//   githubmirror/ru-sni/vless.txt   — RU-SNI subset (servers
+	// repo's GitHub-API listing on 2026-12-18):
+	//   data/githubmirror/clean/vless.txt    — full mirror, every region
+	//   data/githubmirror/ru-sni/vless.txt   — RU-SNI subset (servers
 	//                                     whose advertised SNI is a
 	//                                     RU domain, useful for less
 	//                                     conspicuous outbound)
-	"kort0881":     {"https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/githubmirror/clean/vless.txt"},
-	"kort0881-ru":  {"https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/githubmirror/ru-sni/vless.txt"},
+	"kort0881":     {"https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/vless.txt"},
+	"kort0881-ru":  {"https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/ru-sni/vless.txt"},
 	"kort0881-all": {
-		"https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/githubmirror/clean/vless.txt",
-		"https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/githubmirror/ru-sni/vless.txt",
+		"https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/vless.txt",
+		"https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/ru-sni/vless.txt",
 	},
 }
 
@@ -736,7 +736,7 @@ func writeOutput(path string, groups []group, ps *parseStats, qs *probeStats, ds
 	if deep {
 		fmt.Fprintf(w, "#\n")
 		fmt.Fprintf(w, "# Deep-probe verifies post-handshake VLESS plumbing — a profile\n")
-		fmt.Fprintf(w, "# is kept ONLY if a real HTTP request to www.gstatic.com/generate_204\n")
+		fmt.Fprintf(w, "# is kept ONLY if a real HTTP request to gstatic.com or ya.ru\n")
 		fmt.Fprintf(w, "# completed through it. This catches stale UUID / pbk / sid combos\n")
 		fmt.Fprintf(w, "# that pass the fronted TLS handshake but fail the VLESS session.\n")
 	} else if !skipTLS {

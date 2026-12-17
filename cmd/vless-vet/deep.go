@@ -9,8 +9,8 @@
 //
 //	socks-in (127.0.0.1:<ephemeral>)  →  vless-out (the candidate)
 //
-// then make a tiny HTTP/1.0 GET to www.gstatic.com/generate_204
-// through that SOCKS. A 2xx response = the tunnel is real.
+// then make a tiny HTTP/1.0 GET through that SOCKS (Google and Yandex,
+// see vetlib.CheckTunnel). Either answering = the tunnel is real.
 //
 // This is *much* slower than TCP+TLS probe (each test = sing-box
 // startup + handshake + request, ~2–10s per candidate), so it is
@@ -18,9 +18,7 @@
 package main
 
 import (
-	"bufio"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +32,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"beryl-xray-web-console/internal/vetlib"
 	"beryl-xray-web-console/internal/vless"
 )
 
@@ -170,15 +169,10 @@ func probeOneDeep(e *entry, singboxBin string, timeout time.Duration) (time.Dura
 		deadline = d
 	}
 	httpStart := time.Now()
-	code, err := socks5HTTPGet(socksAddr, "www.gstatic.com", 80, "/generate_204", deadline)
-	if err != nil {
+	if err := vetlib.CheckTunnel(socksAddr, deadline); err != nil {
 		return 0, err
 	}
-	latency := time.Since(httpStart)
-	if code != 204 && (code < 200 || code >= 300) {
-		return 0, fmt.Errorf("unexpected http status %d", code)
-	}
-	return latency, nil
+	return time.Since(httpStart), nil
 }
 
 func firstLine(s string) string {
@@ -293,94 +287,4 @@ func waitForPort(ctx context.Context, addr string, max time.Duration) error {
 		}
 	}
 	return errors.New("not listening in time")
-}
-
-// socks5HTTPGet does a no-auth SOCKS5 CONNECT to host:port and then a
-// minimal HTTP/1.0 GET, returning the response status code. Hand-rolled
-// to avoid pulling in golang.org/x/net just for proxy.SOCKS5.
-func socks5HTTPGet(socksAddr, host string, port int, path string, deadline time.Time) (int, error) {
-	to := time.Until(deadline)
-	if to <= 0 {
-		return 0, errors.New("deadline passed before HTTP request")
-	}
-	conn, err := net.DialTimeout("tcp", socksAddr, to)
-	if err != nil {
-		return 0, fmt.Errorf("socks dial: %w", err)
-	}
-	defer conn.Close()
-	_ = conn.SetDeadline(deadline)
-
-	// Method negotiation: VER=5, NMETHODS=1, METHOD=0 (no auth).
-	if _, err := conn.Write([]byte{0x05, 0x01, 0x00}); err != nil {
-		return 0, fmt.Errorf("socks greet: %w", err)
-	}
-	var rep [2]byte
-	if _, err := io.ReadFull(conn, rep[:]); err != nil {
-		return 0, fmt.Errorf("socks greet reply: %w", err)
-	}
-	if rep[0] != 0x05 || rep[1] != 0x00 {
-		return 0, fmt.Errorf("socks no-auth not accepted: %02x %02x", rep[0], rep[1])
-	}
-
-	// CONNECT request: VER=5 CMD=1 RSV=0 ATYP=3 (domain) LEN host port.
-	if len(host) > 255 {
-		return 0, fmt.Errorf("host too long: %d", len(host))
-	}
-	req := make([]byte, 0, 7+len(host))
-	req = append(req, 0x05, 0x01, 0x00, 0x03, byte(len(host)))
-	req = append(req, []byte(host)...)
-	req = binary.BigEndian.AppendUint16(req, uint16(port))
-	if _, err := conn.Write(req); err != nil {
-		return 0, fmt.Errorf("socks connect req: %w", err)
-	}
-
-	head := make([]byte, 4)
-	if _, err := io.ReadFull(conn, head); err != nil {
-		return 0, fmt.Errorf("socks connect reply: %w", err)
-	}
-	if head[1] != 0x00 {
-		return 0, fmt.Errorf("socks connect refused: rep=0x%02x", head[1])
-	}
-	var addrLen int
-	switch head[3] {
-	case 0x01:
-		addrLen = 4
-	case 0x03:
-		var l [1]byte
-		if _, err := io.ReadFull(conn, l[:]); err != nil {
-			return 0, fmt.Errorf("socks reply domain len: %w", err)
-		}
-		addrLen = int(l[0])
-	case 0x04:
-		addrLen = 16
-	default:
-		return 0, fmt.Errorf("socks reply unknown atyp 0x%02x", head[3])
-	}
-	skip := make([]byte, addrLen+2)
-	if _, err := io.ReadFull(conn, skip); err != nil {
-		return 0, fmt.Errorf("socks reply tail: %w", err)
-	}
-
-	// Tunnel ready. Send a tiny HTTP/1.0 GET — generate_204 returns 204
-	// with no body, so we only need the status line.
-	httpReq := fmt.Sprintf("GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: vless-vet/1\r\nConnection: close\r\n\r\n",
-		path, host)
-	if _, err := conn.Write([]byte(httpReq)); err != nil {
-		return 0, fmt.Errorf("http write: %w", err)
-	}
-
-	br := bufio.NewReader(conn)
-	line, err := br.ReadString('\n')
-	if err != nil {
-		return 0, fmt.Errorf("http read: %w", err)
-	}
-	parts := strings.SplitN(strings.TrimSpace(line), " ", 3)
-	if len(parts) < 2 {
-		return 0, fmt.Errorf("bad http status: %q", line)
-	}
-	code, err := strconv.Atoi(parts[1])
-	if err != nil {
-		return 0, fmt.Errorf("bad http status code: %q", parts[1])
-	}
-	return code, nil
 }

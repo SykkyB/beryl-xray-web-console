@@ -6,6 +6,7 @@
 //
 //	./panel-rerender                               # uses /etc/xray-panel-cli/profiles.json + /etc/sing-box/config.json
 //	./panel-rerender -active <profile-id>          # override selector default
+//	./panel-rerender -import list.txt              # first add every new vless:// line of a file as a profile
 //	./panel-rerender -no-reload                    # render only, don't restart sing-box
 package main
 
@@ -15,12 +16,16 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"beryl-xray-web-console/internal/runner"
 	"beryl-xray-web-console/internal/singbox"
 	"beryl-xray-web-console/internal/store"
 	"beryl-xray-web-console/internal/ucitool"
+	"beryl-xray-web-console/internal/vless"
+
+	"github.com/google/uuid"
 )
 
 func main() {
@@ -31,12 +36,18 @@ func main() {
 		activeID     = flag.String("active", "", "selector default (overrides UCI sing-box.config.active_profile; falls back to first profile)")
 		noReload     = flag.Bool("no-reload", false, "render only, don't reload sing-box")
 	)
+	importPath := flag.String("import", "", "add vless:// URLs from this file to the profiles store before rendering (already-present servers are skipped)")
 	flag.Parse()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	st := &store.Profiles{Path: *profilesPath}
+	if *importPath != "" {
+		if err := importProfiles(st, *importPath); err != nil {
+			die("import: %v", err)
+		}
+	}
 	all, err := st.List()
 	if err != nil {
 		die("read profiles: %v", err)
@@ -77,6 +88,54 @@ func main() {
 		die("reload: %v: %s", err, out)
 	}
 	fmt.Println("sing-box reloaded")
+}
+
+// importProfiles mirrors the panel's POST /api/profiles/import-vless for
+// every vless:// line in path.
+func importProfiles(st *store.Profiles, path string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	existing, err := st.List()
+	if err != nil {
+		return err
+	}
+	key := func(server string, port int, id string) string { return fmt.Sprintf("%s:%d/%s", server, port, id) }
+	have := map[string]bool{}
+	for _, p := range existing {
+		have[key(p.Server, p.Port, p.UUID)] = true
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "vless://") {
+			continue
+		}
+		u, err := vless.Parse(line)
+		if err != nil {
+			return fmt.Errorf("parse vless: %w", err)
+		}
+		k := key(u.Server, u.Port, u.UUID)
+		if have[k] {
+			fmt.Printf("skip %s:%d (already present)\n", u.Server, u.Port)
+			continue
+		}
+		have[k] = true
+		name := u.Name
+		if name == "" {
+			name = u.Server
+		}
+		if err := st.Add(store.Profile{
+			ID: uuid.New().String(), Name: name,
+			Server: u.Server, Port: u.Port, UUID: u.UUID, Flow: u.Flow,
+			SNI: u.SNI, Fingerprint: u.Fingerprint, PublicKey: u.PublicKey, ShortID: u.ShortID,
+			Type: u.Type, Security: u.Security, Path: u.Path, Host: u.Host, RawURL: line,
+		}); err != nil {
+			return err
+		}
+		fmt.Printf("added %s (%s:%d)\n", name, u.Server, u.Port)
+	}
+	return nil
 }
 
 func die(format string, args ...any) {

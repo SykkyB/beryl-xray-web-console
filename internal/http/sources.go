@@ -1,13 +1,17 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	nethttp "net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +30,15 @@ type Source struct {
 	Kind    string `json:"kind"`           // "preset" | "user"
 	Enabled bool   `json:"enabled"`
 
+	// DefaultURL is the built-in URL of a preset whose URL the user has
+	// overridden; empty otherwise. Lets the UI offer "reset to default".
+	// Computed by allSources, never persisted.
+	DefaultURL string `json:"default_url,omitempty"`
+
+	// Uploaded marks a list that came in via /api/sources/upload. Its
+	// file (Path) is owned by the panel and removed with the source.
+	Uploaded bool `json:"uploaded,omitempty"`
+
 	// Meta is the last-fetch outcome. Populated by allSources from the
 	// per-ID Meta map in sourcesFile when listing. Not persisted as
 	// part of the source itself — admin-editing sources.json shouldn't
@@ -40,14 +53,14 @@ var presetSources = []Source{
 	{
 		ID:      "preset:kort0881",
 		Name:    "kort0881 (clean)",
-		URL:     "https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/githubmirror/clean/vless.txt",
+		URL:     "https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/vless.txt",
 		Kind:    "preset",
 		Enabled: true,
 	},
 	{
 		ID:      "preset:kort0881-ru",
 		Name:    "kort0881 (RU-SNI)",
-		URL:     "https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/githubmirror/ru-sni/vless.txt",
+		URL:     "https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/ru-sni/vless.txt",
 		Kind:    "preset",
 		Enabled: false,
 	},
@@ -78,6 +91,7 @@ type SourceMeta struct {
 type sourcesFile struct {
 	UserSources   []Source              `json:"user_sources"`
 	PresetEnabled map[string]bool       `json:"preset_enabled"` // ID → enabled
+	PresetURL     map[string]string     `json:"preset_url,omitempty"` // ID → URL override
 	Meta          map[string]SourceMeta `json:"meta,omitempty"` // ID → meta
 }
 
@@ -142,6 +156,10 @@ func (s *sourceStore) allSources() ([]Source, error) {
 	for _, p := range presetSources {
 		if v, ok := f.PresetEnabled[p.ID]; ok {
 			p.Enabled = v
+		}
+		if u := f.PresetURL[p.ID]; u != "" && u != p.URL {
+			p.DefaultURL = p.URL
+			p.URL = u
 		}
 		if m, ok := f.Meta[p.ID]; ok {
 			p.Meta = m
@@ -223,9 +241,11 @@ func (s *Server) handleSourcesAdd(w nethttp.ResponseWriter, r *nethttp.Request) 
 		writeErr(w, nethttp.StatusBadRequest, errors.New("url and path are mutually exclusive"))
 		return
 	}
-	if body.URL != "" && !strings.HasPrefix(body.URL, "http://") && !strings.HasPrefix(body.URL, "https://") {
-		writeErr(w, nethttp.StatusBadRequest, errors.New("url must be http(s)://"))
-		return
+	if body.URL != "" {
+		if err := validateSourceURL(body.URL); err != nil {
+			writeErr(w, nethttp.StatusBadRequest, err)
+			return
+		}
 	}
 	if body.Path != "" && !filepath.IsAbs(body.Path) {
 		writeErr(w, nethttp.StatusBadRequest, errors.New("path must be absolute"))
@@ -259,15 +279,56 @@ func (s *Server) handleSourcesAdd(w nethttp.ResponseWriter, r *nethttp.Request) 
 	writeJSON(w, nethttp.StatusOK, map[string]any{"ok": true, "source": src})
 }
 
-// PATCH /api/sources/{id}  body: {name?, enabled?}
+// validateSourceURL accepts absolute http(s) URLs with a host.
+func validateSourceURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errors.New("url must be http(s)://host/…")
+	}
+	return nil
+}
+
+// PATCH /api/sources/{id}  body: {name?, enabled?, url?, path?}
+//
+// url works on presets too (stored as an override, so list maintainers
+// moving files doesn't need a new panel build); an empty url resets a
+// preset to its built-in one. path is for user sources only. Changing
+// the location drops the stale fetch metadata.
 func (s *Server) handleSourcesUpdate(w nethttp.ResponseWriter, r *nethttp.Request) {
 	id := r.PathValue("id")
 	var body struct {
 		Name    *string `json:"name"`
 		Enabled *bool   `json:"enabled"`
+		URL     *string `json:"url"`
+		Path    *string `json:"path"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, nethttp.StatusBadRequest, fmt.Errorf("parse body: %w", err))
+		return
+	}
+	if body.URL != nil && body.Path != nil {
+		writeErr(w, nethttp.StatusBadRequest, errors.New("url and path are mutually exclusive"))
+		return
+	}
+	if body.URL != nil {
+		*body.URL = strings.TrimSpace(*body.URL)
+		// "" is only meaningful for presets (reset to built-in).
+		if *body.URL != "" || !strings.HasPrefix(id, "preset:") {
+			if err := validateSourceURL(*body.URL); err != nil {
+				writeErr(w, nethttp.StatusBadRequest, err)
+				return
+			}
+		}
+	}
+	if body.Path != nil {
+		*body.Path = strings.TrimSpace(*body.Path)
+		if !filepath.IsAbs(*body.Path) {
+			writeErr(w, nethttp.StatusBadRequest, errors.New("path must be absolute"))
+			return
+		}
+	}
+	if body.Name != nil && strings.TrimSpace(*body.Name) == "" {
+		writeErr(w, nethttp.StatusBadRequest, errors.New("name must not be empty"))
 		return
 	}
 
@@ -279,16 +340,17 @@ func (s *Server) handleSourcesUpdate(w nethttp.ResponseWriter, r *nethttp.Reques
 	}
 
 	if strings.HasPrefix(id, "preset:") {
-		// Only enabled flag can be flipped on presets.
-		if body.Enabled == nil {
-			writeErr(w, nethttp.StatusBadRequest, errors.New("preset sources only accept {enabled}"))
+		if body.Enabled == nil && body.URL == nil {
+			writeErr(w, nethttp.StatusBadRequest, errors.New("preset sources only accept {enabled, url}"))
 			return
 		}
 		// Validate the preset exists.
 		known := false
+		builtin := ""
 		for _, p := range presetSources {
 			if p.ID == id {
 				known = true
+				builtin = p.URL
 				break
 			}
 		}
@@ -296,10 +358,20 @@ func (s *Server) handleSourcesUpdate(w nethttp.ResponseWriter, r *nethttp.Reques
 			writeErr(w, nethttp.StatusNotFound, errors.New("unknown preset id"))
 			return
 		}
-		if f.PresetEnabled == nil {
-			f.PresetEnabled = map[string]bool{}
+		if body.Enabled != nil {
+			f.PresetEnabled[id] = *body.Enabled
 		}
-		f.PresetEnabled[id] = *body.Enabled
+		if body.URL != nil {
+			if *body.URL == "" || *body.URL == builtin {
+				delete(f.PresetURL, id)
+			} else {
+				if f.PresetURL == nil {
+					f.PresetURL = map[string]string{}
+				}
+				f.PresetURL[id] = *body.URL
+			}
+			delete(f.Meta, id)
+		}
 	} else {
 		// Find and update user source.
 		found := false
@@ -310,6 +382,19 @@ func (s *Server) handleSourcesUpdate(w nethttp.ResponseWriter, r *nethttp.Reques
 				}
 				if body.Enabled != nil {
 					f.UserSources[i].Enabled = *body.Enabled
+				}
+				if body.URL != nil || body.Path != nil {
+					if f.UserSources[i].Uploaded {
+						writeErr(w, nethttp.StatusBadRequest, errors.New("uploaded list has no URL to edit — remove it and upload a new file"))
+						return
+					}
+					f.UserSources[i].URL, f.UserSources[i].Path = "", ""
+					if body.URL != nil {
+						f.UserSources[i].URL = *body.URL
+					} else {
+						f.UserSources[i].Path = *body.Path
+					}
+					delete(f.Meta, id)
 				}
 				found = true
 				break
@@ -409,9 +494,12 @@ func (s *Server) handleSourcesDelete(w nethttp.ResponseWriter, r *nethttp.Reques
 	}
 	before := len(f.UserSources)
 	out := f.UserSources[:0]
+	uploadedPath := ""
 	for _, sc := range f.UserSources {
 		if sc.ID != id {
 			out = append(out, sc)
+		} else if sc.Uploaded {
+			uploadedPath = sc.Path
 		}
 	}
 	if len(out) == before {
@@ -419,11 +507,95 @@ func (s *Server) handleSourcesDelete(w nethttp.ResponseWriter, r *nethttp.Reques
 		return
 	}
 	f.UserSources = out
+	delete(f.Meta, id)
 	if err := st.save(f); err != nil {
 		writeErr(w, nethttp.StatusInternalServerError, err)
 		return
 	}
+	// Only ever delete files inside our own upload directory, whatever
+	// a hand-edited sources.json claims.
+	if uploadedPath != "" && filepath.Dir(uploadedPath) == uploadDir(st.path) {
+		_ = os.Remove(uploadedPath)
+	}
 	writeJSON(w, nethttp.StatusOK, map[string]any{"ok": true})
+}
+
+// maxUploadBytes caps an uploaded list. The largest public lists are
+// ~2 MB; the overlay is flash, so there's no reason to allow much more.
+const maxUploadBytes = 10 << 20
+
+// uploadDir holds uploaded lists, next to sources.json so they survive
+// reboots and are covered by the same backup path.
+func uploadDir(sourcesFile string) string {
+	return filepath.Join(filepath.Dir(sourcesFile), "lists")
+}
+
+// POST /api/sources/upload?name=...   body: raw text of the list
+//
+// Stores the list on the router and registers it as a user source, so
+// it can be scanned, toggled and removed like any other. Accepts plain
+// vless:// lines or a base64 "subscription" body.
+func (s *Server) handleSourcesUpload(w nethttp.ResponseWriter, r *nethttp.Request) {
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	if name == "" {
+		writeErr(w, nethttp.StatusBadRequest, errors.New("name required"))
+		return
+	}
+	data, err := io.ReadAll(nethttp.MaxBytesReader(w, r.Body, maxUploadBytes))
+	if err != nil {
+		var tooBig *nethttp.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeErr(w, nethttp.StatusRequestEntityTooLarge, fmt.Errorf("file is larger than %d MB", maxUploadBytes>>20))
+			return
+		}
+		writeErr(w, nethttp.StatusBadRequest, fmt.Errorf("read body: %w", err))
+		return
+	}
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")) // Windows Notepad BOM
+	if countVlessLines(data) == 0 {
+		compact := strings.Join(strings.Fields(string(data)), "")
+		if dec, derr := base64.RawStdEncoding.DecodeString(strings.TrimRight(compact, "=")); derr == nil {
+			data = dec
+		}
+	}
+	lines := countVlessLines(data)
+	if lines == 0 {
+		writeErr(w, nethttp.StatusBadRequest, errors.New("no vless:// lines found in the file"))
+		return
+	}
+
+	st := newSourceStore(s.Cfg.ScoutWithDefaults().SourcesFile)
+	f, err := st.load()
+	if err != nil {
+		writeErr(w, nethttp.StatusInternalServerError, err)
+		return
+	}
+	dir := uploadDir(st.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		writeErr(w, nethttp.StatusInternalServerError, fmt.Errorf("mkdir: %w", err))
+		return
+	}
+	hexID := newRandHex(8)
+	src := Source{
+		ID:       "user:" + hexID,
+		Name:     name,
+		Path:     filepath.Join(dir, hexID+".txt"),
+		Kind:     "user",
+		Enabled:  true,
+		Uploaded: true,
+	}
+	if err := os.WriteFile(src.Path, data, 0o600); err != nil {
+		_ = os.Remove(src.Path)
+		writeErr(w, nethttp.StatusInternalServerError, fmt.Errorf("write list: %w", err))
+		return
+	}
+	f.UserSources = append(f.UserSources, src)
+	if err := st.save(f); err != nil {
+		_ = os.Remove(src.Path)
+		writeErr(w, nethttp.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, nethttp.StatusOK, map[string]any{"ok": true, "source": src, "lines": lines})
 }
 
 func newRandHex(n int) string {

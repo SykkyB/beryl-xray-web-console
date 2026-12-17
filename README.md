@@ -270,7 +270,7 @@ open http://192.168.200.1:9092/                 # веб-панель
 4. **Logs** — стрим `/var/log/sing-box.log` (SSE), auto-scroll.
 
 **VPN Scout** — поиск рабочих VPN-конфигов в публичных списках (Phase 5):
-5. **Sources** — менеджер источников: пресет `kort0881` + добавление своих URL/файлов. Включать/выключать чекбоксом, удалять Remove.
+5. **Sources** — менеджер источников: пресет `kort0881` + добавление своих URL/файлов. **Edit** меняет URL любого источника, включая пресеты (кнопка **Default** возвращает встроенный адрес); **Upload** загружает .txt с компьютера (до 10 МБ, хранится в `/etc/xray-panel-cli/lists/`, удаляется вместе с источником). Включать/выключать чекбоксом, удалять Remove.
 6. **Scan** — параметры скана (deep-probe, max candidates, hard timeout, пауза активного тоннеля), прогресс-бар + Cancel.
 7. **Results** — конфиги сгруппированы по странам (флаг emoji из имени), latency-pill по строгости пройденной стадии, кнопка `+ Add` открывает modal-предпросмотр с редактируемым именем перед импортом.
 
@@ -296,7 +296,8 @@ open http://192.168.200.1:9092/                 # веб-панель
 | GET  | `/api/sources` | список источников + per-source meta (last fetch, status, bytes, lines, hash) |
 | POST | `/api/sources` | `{name, url\|path, enabled?}` — добавить источник |
 | POST | `/api/sources/refresh` | `{ids?}` — фетчит источники, обновляет meta. Без ids → все, включая disabled |
-| PATCH | `/api/sources/{id}` | `{name?, enabled?}` — переименовать / включить-выключить |
+| POST | `/api/sources/upload?name=...` | тело = текст списка (строки `vless://` или base64) → `{source, lines}` |
+| PATCH | `/api/sources/{id}` | `{name?, enabled?, url?, path?}` — переименовать / включить-выключить / сменить адрес; `url:""` у пресета = вернуть встроенный |
 | DELETE | `/api/sources/{id}` | удалить (user-added, пресеты только disable) |
 | POST | `/api/scan/start` | `{source_ids?, deep, max_deep, hard_timeout_s, skip_active}` → `{scan_id}` |
 | GET  | `/api/scan/status?id=...` | прогресс scan'а (stage, done/total, tcp_ok, tls_ok, vless_ok) |
@@ -587,8 +588,8 @@ go run ./cmd/vless-vet -source kort0881 -fetch-timeout 60s
 
 | Preset | URL |
 |---|---|
-| `kort0881` | `…/kort0881/vpn-vless-configs-russia/main/githubmirror/clean/vless.txt` |
-| `kort0881-ru` | `…/main/githubmirror/ru-sni/vless.txt` |
+| `kort0881` | `…/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/vless.txt` |
+| `kort0881-ru` | `…/main/data/githubmirror/ru-sni/vless.txt` |
 | `kort0881-all` | оба сразу |
 
 Когда `-out` не задан, выходной файл получает имя на основе **primary
@@ -645,6 +646,11 @@ vless://...
 > Чтобы отсеять и такие битые линки — используй `-deep` (см. ниже).
 
 ### Deep-проверка через локальный sing-box (`-deep`)
+
+> С 2026-12-18 туннель считается живым, если через него ответил Google **или** Яндекс:
+> с серверов в РФ Google часто недоступен, и раньше они отбрасывались как мёртвые.
+>
+> `kort0881-ru` — это серверы с российским **SNI**, а не расположенные в РФ.
 
 `tls_ok` мимикрирует под жизнь профиля — но ловит только «сервер
 вообще отвечает». Классическое расхождение: TLS handshake проходит

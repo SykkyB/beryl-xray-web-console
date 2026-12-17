@@ -648,6 +648,7 @@
             }
         });
         $("#add-source-form").addEventListener("submit", (e) => { e.preventDefault(); scout.addSource(e.target); });
+        $("#upload-source-form").addEventListener("submit", (e) => { e.preventDefault(); scout.uploadSource(e.target); });
         $("#scan-start-btn").addEventListener("click", () => scout.startScan());
         $("#scan-cancel-btn").addEventListener("click", () => scout.cancelScan());
 
@@ -729,7 +730,9 @@
                     <button class="btn-ghost" id="sources-refresh-all">Refresh all metadata</button>
                 </div>
             ` + sources.map((s) => {
-                const loc = s.url || s.path || "";
+                const loc = s.uploaded ? "uploaded file" : (s.url || s.path || "");
+                const editBtn = s.uploaded ? ""
+                    : `<button class="btn-ghost btn-small source-edit" data-id="${escapeHTML(s.id)}">Edit</button>`;
                 const removeBtn = s.kind === "user"
                     ? `<button class="btn-ghost source-delete" data-id="${escapeHTML(s.id)}">Remove</button>`
                     : `<span class="pill pill-muted">preset</span>`;
@@ -742,6 +745,7 @@
                         <span class="source-loc" title="${escapeHTML(loc)}">${escapeHTML(loc)}</span>
                         <div class="source-actions">
                             <button class="btn-ghost btn-small source-refresh" data-id="${escapeHTML(s.id)}">Refresh</button>
+                            ${editBtn}
                             ${removeBtn}
                         </div>
                         <div class="source-meta">${scoutSourceMetaHTML(s.meta)}</div>
@@ -756,6 +760,9 @@
             });
             c.querySelectorAll(".source-refresh").forEach((b) => {
                 b.addEventListener("click", () => scout.refreshSource(b.dataset.id, b));
+            });
+            c.querySelectorAll(".source-edit").forEach((b) => {
+                b.addEventListener("click", () => scout.editSource(sources.find((s) => s.id === b.dataset.id), b));
             });
             const all = $("#sources-refresh-all");
             if (all) all.addEventListener("click", () => scout.refreshSource(null, all));
@@ -792,6 +799,70 @@
                 setActionResult("Source added: " + name, true);
             } catch (err) {
                 setActionResult("Add source failed: " + err.message, false);
+            }
+        },
+
+        // editSource swaps the location cell of a row for an inline form.
+        // Presets additionally get "Default" once their URL was changed.
+        editSource(src, btn) {
+            const row = btn.closest(".source-row");
+            if (row.querySelector(".source-edit-form")) return;
+            const form = document.createElement("form");
+            form.className = "source-edit-form";
+            form.innerHTML = `
+                <input type="text" name="loc" value="${escapeHTML(src.url || src.path || "")}" aria-label="URL or path" required>
+                <button type="submit" class="btn-action btn-small">Save</button>
+                ${src.default_url ? `<button type="button" class="btn-ghost btn-small" data-act="reset" title="${escapeHTML(src.default_url)}">Default</button>` : ""}
+                <button type="button" class="btn-ghost btn-small" data-act="cancel">Cancel</button>`;
+            row.querySelector(".source-loc").replaceWith(form);
+            form.elements.loc.focus();
+            form.addEventListener("submit", (e) => {
+                e.preventDefault();
+                const loc = form.elements.loc.value.trim();
+                scout.saveSourceLoc(src.id, loc.startsWith("/") ? { path: loc } : { url: loc });
+            });
+            form.querySelector('[data-act="cancel"]').addEventListener("click", () => scout.fetchSources());
+            const reset = form.querySelector('[data-act="reset"]');
+            if (reset) reset.addEventListener("click", () => scout.saveSourceLoc(src.id, { url: "" }));
+        },
+
+        // saveSourceLoc stores the new location, then refreshes that one
+        // source so a wrong URL shows up immediately.
+        async saveSourceLoc(id, body) {
+            try {
+                const r = await fetch(`/api/sources/${encodeURIComponent(id)}`, {
+                    method: "PATCH",
+                    credentials: "same-origin",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(body),
+                });
+                const data = await r.json().catch(() => ({}));
+                if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+            } catch (err) {
+                setActionResult("Save failed: " + err.message, false);
+                return;
+            }
+            await scout.refreshSource(id, null);
+        },
+
+        async uploadSource(form) {
+            const file = form.elements.file.files[0];
+            if (!file) return;
+            const name = form.elements.name.value.trim() || file.name;
+            try {
+                const r = await fetch("/api/sources/upload?name=" + encodeURIComponent(name), {
+                    method: "POST",
+                    credentials: "same-origin",
+                    headers: { "Content-Type": "text/plain" },
+                    body: file,
+                });
+                const data = await r.json().catch(() => ({}));
+                if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+                form.reset();
+                await scout.refreshSource(data.source.id, null);
+                setActionResult(`Uploaded ${name}: ${data.lines} servers`, true);
+            } catch (err) {
+                setActionResult("Upload failed: " + err.message, false);
             }
         },
 

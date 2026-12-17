@@ -2,9 +2,9 @@
 //
 //	socks-in (127.0.0.1:<ephemeral>)  →  vless-out (the candidate)
 //
-// then send a minimal HTTP/1.0 GET to www.gstatic.com/generate_204
-// through that SOCKS. A 2xx/204 response = the VLESS tunnel actually
-// carries traffic. Slow (~2-10s per candidate), so gated behind
+// then send a minimal HTTP/1.0 GET through that SOCKS to each of
+// deepTargets. Any one answering = the VLESS tunnel actually carries
+// traffic. Slow (~2-10s per candidate), so gated behind
 // Options.Deep and only ever run on TLS-passers.
 
 package vetlib
@@ -159,15 +159,50 @@ func probeOneDeep(parent context.Context, e *Entry, singboxBin string, timeout t
 		deadline = d
 	}
 	httpStart := time.Now()
-	code, err := socks5HTTPGet(socksAddr, "www.gstatic.com", 80, "/generate_204", deadline)
-	if err != nil {
+	if err := CheckTunnel(socksAddr, deadline); err != nil {
 		return 0, err
 	}
-	latency := time.Since(httpStart)
-	if code != 204 && (code < 200 || code >= 300) {
-		return 0, fmt.Errorf("unexpected http status %d", code)
+	return time.Since(httpStart), nil
+}
+
+// deepTargets are the endpoints that prove a tunnel works. Google alone
+// isn't enough: many servers located in Russia can't reach it, so they
+// were dropped as dead although Yandex & co. work fine through them.
+var deepTargets = []struct {
+	host, path string
+	ok         func(code int) bool
+}{
+	{"www.gstatic.com", "/generate_204", func(c int) bool { return c >= 200 && c < 300 }},
+	// Yandex answers plain HTTP with a redirect to https.
+	{"ya.ru", "/generate_204", func(c int) bool { return c >= 200 && c < 400 }},
+}
+
+// CheckTunnel requests every deepTargets entry through the SOCKS proxy
+// in parallel (a blocked one typically hangs rather than fails) and
+// returns nil as soon as one answers as expected.
+func CheckTunnel(socksAddr string, deadline time.Time) error {
+	errs := make(chan error, len(deepTargets))
+	for _, t := range deepTargets {
+		go func() {
+			code, err := socks5HTTPGet(socksAddr, t.host, 80, t.path, deadline)
+			if err == nil && !t.ok(code) {
+				err = fmt.Errorf("unexpected http status %d", code)
+			}
+			if err != nil {
+				err = fmt.Errorf("%s: %w", t.host, err)
+			}
+			errs <- err
+		}()
 	}
-	return latency, nil
+	var all []error
+	for range deepTargets {
+		err := <-errs
+		if err == nil {
+			return nil
+		}
+		all = append(all, err)
+	}
+	return errors.Join(all...)
 }
 
 func firstLine(s string) string {
