@@ -25,11 +25,13 @@ clash_api: "127.0.0.1:9090"
 
 auth:
   username: admin
-  # Generate with:  htpasswd -nbBC 12 admin 'yourpassword' | cut -d: -f2
-  # or:             python3 -c 'import bcrypt; print(bcrypt.hashpw(b"yourpassword", bcrypt.gensalt()).decode())'
-  # If you also run the flint2 panel, you can paste the same hash to
-  # share credentials between the two consoles.
-  password_bcrypt: "$2a$12$REPLACE_ME_WITH_A_REAL_BCRYPT_HASH_XXXXXXXXXXXXXXXXXXXXX"
+  # No password here = log in as admin / admin and set a real one on the
+  # panel's Administration tab (stored in auth.json next to
+  # profiles_store; it takes precedence over this file).
+  #
+  # Optional: pin a password from this file instead.
+  #   htpasswd -nbBC 12 admin 'yourpassword' | cut -d: -f2
+  # password_bcrypt: "$2a$12$..."
 
 # /www/xray-panel-launcher.js (injected into the GL.iNet stock admin UI)
 # reads this on every page load via GET /api/launcher-config and gates

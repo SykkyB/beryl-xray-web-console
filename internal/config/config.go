@@ -128,12 +128,24 @@ func (c *Config) InjectionMode() string {
 	}
 }
 
-// AuthConfig is the basic-auth credential pair. The password is stored as
-// a bcrypt hash so the yaml file can sit on the router without leaking
-// plaintext.
+// AuthConfig is the basic-auth credential pair. Username defaults to
+// "admin". PasswordBcrypt is optional: a password set on the panel's
+// Administration tab (stored in File) wins over it, and with neither
+// the panel accepts the default password "admin".
 type AuthConfig struct {
 	Username       string `yaml:"username"`
-	PasswordBcrypt string `yaml:"password_bcrypt"`
+	PasswordBcrypt string `yaml:"password_bcrypt,omitempty"`
+	// File is where the Administration tab stores the password hash.
+	// Default: auth.json next to profiles_store.
+	File string `yaml:"file,omitempty"`
+}
+
+// AuthFile returns Auth.File or its default.
+func (c *Config) AuthFile() string {
+	if c.Auth.File != "" {
+		return c.Auth.File
+	}
+	return filepath.Join(filepath.Dir(c.ProfilesStore), "auth.json")
 }
 
 // Load reads, parses, and validates the panel config at path.
@@ -193,13 +205,17 @@ func (c *Config) validate() error {
 		return fmt.Errorf("clash_api %q: %w", c.ClashAPI, err)
 	}
 	if c.Auth.Username == "" {
-		return fmt.Errorf("auth.username is required")
+		c.Auth.Username = "admin"
 	}
-	if c.Auth.PasswordBcrypt == "" {
-		return fmt.Errorf("auth.password_bcrypt is required")
+	// The example file's placeholder counts as "not set".
+	if strings.Contains(c.Auth.PasswordBcrypt, "REPLACE_ME") {
+		c.Auth.PasswordBcrypt = ""
 	}
-	if !strings.HasPrefix(c.Auth.PasswordBcrypt, "$2") {
+	if c.Auth.PasswordBcrypt != "" && !strings.HasPrefix(c.Auth.PasswordBcrypt, "$2") {
 		return fmt.Errorf("auth.password_bcrypt does not look like a bcrypt hash")
+	}
+	if c.Auth.File != "" && !filepath.IsAbs(c.Auth.File) {
+		return fmt.Errorf("auth.file must be an absolute path, got %q", c.Auth.File)
 	}
 	return nil
 }

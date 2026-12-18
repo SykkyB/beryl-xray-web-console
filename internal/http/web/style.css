@@ -650,6 +650,51 @@ code {
     }
 }
 
+/* ── Administration tab ────────────────────────────────────────────── */
+
+.banner-warn {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    background: var(--warn-bg);
+    color: var(--warn);
+    border: 1px solid var(--warn);
+    border-radius: 8px;
+    font-size: 13px;
+}
+.banner-warn[hidden] { display: none; }
+.password-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 360px;
+    margin: 12px 0;
+}
+.password-form label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+    color: var(--text-dim);
+}
+.password-form input[type="password"] {
+    background: var(--bg-elev);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 14px;
+}
+.password-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
 /* ── VPN Scout tab ─────────────────────────────────────────────────── */
 
 .sources-list {

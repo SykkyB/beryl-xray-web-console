@@ -32,6 +32,7 @@ type Server struct {
 	Clash    *clash.Client
 	ExitIP   *exitip.Poller
 	LogHub   *logs.Hub
+	Auth     *AuthStore
 
 	// stateCache is a single-flight cache around handleState; liveCache
 	// does the same for handleLive. Both initialised by NewServer so
@@ -94,8 +95,10 @@ func (s *Server) Handler() nethttp.Handler {
 	mux.HandleFunc("GET /api/scan/results", s.handleScanResults)
 	mux.HandleFunc("POST /api/scan/cancel", s.handleScanCancel)
 	mux.HandleFunc("GET /api/scans/list", s.handleScanList)
+	mux.HandleFunc("GET /api/admin/auth", s.handleAdminAuth)
+	mux.HandleFunc("POST /api/admin/password", s.handleAdminPassword)
 	registerUIRoutes(mux)
-	authed := BasicAuth(s.Cfg.Auth.Username, s.Cfg.Auth.PasswordBcrypt, mux)
+	authed := BasicAuth(s.Cfg.Auth.Username, s.Auth, mux)
 
 	// /api/up.png — "is sing-box tunnelling right now" probe used by
 	// the GL.iNet stock home-page launcher. Cross-origin <img> loads

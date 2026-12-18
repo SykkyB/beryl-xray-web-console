@@ -123,8 +123,8 @@ if [ ! -f /etc/xray-panel-cli/panel.yaml ]; then
 	chmod 0600                 /etc/xray-panel-cli/panel.yaml
 	echo
 	echo "==> /etc/xray-panel-cli/panel.yaml created from example."
-	echo "==> Edit it (set bcrypt password) before starting:"
-	echo "==>   ssh $(hostname) vi /etc/xray-panel-cli/panel.yaml"
+	echo "==> Login is admin / admin until you change it on the"
+	echo "==> Administration tab. Start the panel:"
 	echo "==>   ssh $(hostname) /etc/init.d/xray-panel-cli enable"
 	echo "==>   ssh $(hostname) /etc/init.d/xray-panel-cli start"
 fi

@@ -17,9 +17,8 @@ import (
 // cache key is sha256(username:password) so the plaintext password
 // never lives anywhere in memory after the initial validation.
 //
-// TTL is short enough that a password change (restart of the panel
-// clears the in-memory cache) takes effect quickly even on a machine
-// that has been running for a while.
+// A password change calls reset, so the old password stops working at
+// once rather than after the TTL.
 type authCache struct {
 	mu      sync.RWMutex
 	entries map[string]time.Time
@@ -61,16 +60,24 @@ func (c *authCache) admit(user, pass string) {
 	c.mu.Unlock()
 }
 
+func (c *authCache) reset() {
+	c.mu.Lock()
+	c.entries = make(map[string]time.Time)
+	c.mu.Unlock()
+}
+
 // BasicAuth wraps h so every request must present HTTP Basic credentials
-// matching user / bcryptHash. On mismatch we reply 401 with a WWW-
+// matching user and the store's current password. On mismatch we reply 401 with a WWW-
 // Authenticate challenge so browsers prompt for a password.
 //
 // Successful validations are memoised by an authCache so the heavy
 // bcrypt comparison runs only once per (user, password) per ~5 min.
-func BasicAuth(user, bcryptHash string, h nethttp.Handler) nethttp.Handler {
+func BasicAuth(user string, store *AuthStore, h nethttp.Handler) nethttp.Handler {
 	userBytes := []byte(user)
-	hashBytes := []byte(bcryptHash)
 	cache := newAuthCache()
+	store.mu.Lock()
+	store.onChange = cache.reset
+	store.mu.Unlock()
 	return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		u, p, ok := r.BasicAuth()
 		if !ok {
@@ -79,7 +86,7 @@ func BasicAuth(user, bcryptHash string, h nethttp.Handler) nethttp.Handler {
 		}
 		if subtle.ConstantTimeCompare([]byte(u), userBytes) != 1 {
 			// Run bcrypt regardless to keep timing roughly constant.
-			_ = bcrypt.CompareHashAndPassword(hashBytes, []byte(p))
+			_ = bcrypt.CompareHashAndPassword(store.Hash(), []byte(p))
 			unauthorized(w)
 			return
 		}
@@ -88,7 +95,7 @@ func BasicAuth(user, bcryptHash string, h nethttp.Handler) nethttp.Handler {
 			h.ServeHTTP(w, r)
 			return
 		}
-		if err := bcrypt.CompareHashAndPassword(hashBytes, []byte(p)); err != nil {
+		if err := bcrypt.CompareHashAndPassword(store.Hash(), []byte(p)); err != nil {
 			unauthorized(w)
 			return
 		}

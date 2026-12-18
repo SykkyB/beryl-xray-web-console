@@ -60,8 +60,18 @@ func main() {
 	// the dashboard launcher does a separate browser-side ipify fetch.
 	exitIP.Start(context.Background())
 
+	auth, err := panelhttp.NewAuthStore(cfg.AuthFile(), cfg.Auth.PasswordBcrypt)
+	if err != nil {
+		log.Fatalf("auth: %v", err)
+	}
+	if auth.Source() == "default" {
+		log.Printf("WARNING: no password set — login is %s / %s; change it on the Administration tab",
+			cfg.Auth.Username, panelhttp.DefaultPassword)
+	}
+
 	srv := panelhttp.NewServer(panelhttp.Server{
-		Cfg: cfg,
+		Cfg:  cfg,
+		Auth: auth,
 		Service: &service.Manager{
 			InitScript: cfg.SingBoxInit,
 			// 45s: init's apply_lan_routing waits up to 15s for sing-tun

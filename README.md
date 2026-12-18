@@ -270,6 +270,7 @@ open http://192.168.200.1:9092/                 # веб-панель
 4. **Logs** — стрим `/var/log/sing-box.log` (SSE), auto-scroll.
 
 **VPN Scout** — поиск рабочих VPN-конфигов в публичных списках (Phase 5):
+0. **Administration** (отдельная вкладка) — смена пароля панели: текущий + новый дважды. Хеш лежит в `/etc/xray-panel-cli/auth.json` и важнее `auth.password_bcrypt` из `panel.yaml`; если пароль не задан нигде — вход `admin` / `admin` и жёлтый баннер. Забыли пароль: удалить `auth.json` по SSH и перезапустить панель.
 5. **Sources** — менеджер источников: пресет `kort0881` + добавление своих URL/файлов. **Edit** меняет URL любого источника, включая пресеты (кнопка **Default** возвращает встроенный адрес); **Upload** загружает .txt с компьютера (до 10 МБ, хранится в `/etc/xray-panel-cli/lists/`, удаляется вместе с источником). Включать/выключать чекбоксом, удалять Remove.
 6. **Scan** — параметры скана (deep-probe, max candidates, hard timeout, пауза активного тоннеля), прогресс-бар + Cancel.
 7. **Results** — конфиги сгруппированы по странам (флаг emoji из имени), latency-pill по строгости пройденной стадии, кнопка `+ Add` открывает modal-предпросмотр с редактируемым именем перед импортом.
@@ -293,6 +294,8 @@ open http://192.168.200.1:9092/                 # веб-панель
 | POST | `/api/profiles/{id}/activate` | render → sing-box check → write → uci commit → reload + clash close |
 | GET  | `/api/live` | exit IP, traffic rates, top flows |
 | GET  | `/api/logs?lines=N` | tail sing-box.log (default 100, max 1000) |
+| GET  | `/api/admin/auth` | `{username, source: default\|config\|panel, default_password}` |
+| POST | `/api/admin/password` | `{current, new}` — сменить пароль панели (≥ 8 символов), действует сразу |
 | GET  | `/api/sources` | список источников + per-source meta (last fetch, status, bytes, lines, hash) |
 | POST | `/api/sources` | `{name, url\|path, enabled?}` — добавить источник |
 | POST | `/api/sources/refresh` | `{ids?}` — фетчит источники, обновляет meta. Без ids → все, включая disabled |

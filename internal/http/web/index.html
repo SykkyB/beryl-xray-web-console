@@ -25,10 +25,15 @@
     </header>
 
     <main>
+        <div id="default-pw-banner" class="banner-warn" hidden>
+            This panel still uses the default password (<code>admin</code> / <code>admin</code>).
+            <button type="button" class="btn-ghost btn-small" id="default-pw-go">Change it</button>
+        </div>
         <nav class="tabs" role="tablist">
             <button role="tab" aria-selected="true"  data-tab="control">Control</button>
             <button role="tab" aria-selected="false" data-tab="monitor">Monitor</button>
             <button role="tab" aria-selected="false" data-tab="scout">VPN Scout</button>
+            <button role="tab" aria-selected="false" data-tab="admin">Administration</button>
         </nav>
 
         <!-- ─── Control pane: Sing-box service + Profiles ──────────────── -->
@@ -265,6 +270,39 @@
                 </div>
             </section>
 
+        </section>
+
+        <!-- Administration: panel login -->
+        <section data-pane="admin" hidden>
+            <section class="card" data-card="password">
+                <div class="card-head"><h2>Panel password</h2></div>
+                <div class="card-body">
+                    <p class="hint" id="admin-auth-state">Loading…</p>
+                    <form class="password-form" id="password-form" autocomplete="off">
+                        <input type="text" name="username" autocomplete="username" hidden>
+                        <label>
+                            <span>Current password</span>
+                            <input type="password" name="current" autocomplete="current-password" required>
+                        </label>
+                        <label>
+                            <span>New password</span>
+                            <input type="password" name="new" autocomplete="new-password" minlength="8" maxlength="72" required>
+                        </label>
+                        <label>
+                            <span>Repeat new password</span>
+                            <input type="password" name="repeat" autocomplete="new-password" minlength="8" maxlength="72" required>
+                        </label>
+                        <div class="password-actions">
+                            <button type="submit" class="btn-action">Change password</button>
+                            <span id="password-result" class="action-result" role="status"></span>
+                        </div>
+                    </form>
+                    <p class="hint">
+                        At least 8 characters. After the change the browser asks you to log in again with the new password.
+                        Forgot it? Delete <code>/etc/xray-panel-cli/auth.json</code> over SSH and restart the panel.
+                    </p>
+                </div>
+            </section>
         </section>
 
         <p id="action-result" class="action-result"></p>

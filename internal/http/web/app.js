@@ -632,12 +632,17 @@
                 document.querySelectorAll("section[data-pane]").forEach((s) => {
                     s.hidden = (s.getAttribute("data-pane") !== tab.getAttribute("data-tab"));
                 });
+                if (tab.getAttribute("data-tab") === "admin") admin.load();
                 if (tab.getAttribute("data-tab") === "scout" && !scout.loaded) {
                     scout.init();
                     scout.loaded = true;
                 }
             });
         });
+
+        $("#password-form").addEventListener("submit", (e) => { e.preventDefault(); admin.changePassword(e.target); });
+        $("#default-pw-go").addEventListener("click", () => document.querySelector('.tabs button[data-tab="admin"]').click());
+        admin.load();
 
         // Modal interactions (live on the page from boot, so wire once).
         $("#modal-cancel").addEventListener("click", () => { $("#add-profile-modal").hidden = true; });
@@ -694,6 +699,50 @@
             }
         });
     });
+
+    // ── Administration module ──────────────────────────────────────────
+    const admin = {
+        async load() {
+            try {
+                const r = await fetch("/api/admin/auth", { credentials: "same-origin" });
+                if (!r.ok) throw new Error("HTTP " + r.status);
+                const a = await r.json();
+                $("#default-pw-banner").hidden = !a.default_password;
+                $("#password-form").elements.username.value = a.username;
+                const where = a.source === "default" ? "the default password — change it now"
+                            : a.source === "config"  ? "a password from panel.yaml; changing it here overrides that file"
+                            :                          "a password set on this page";
+                $("#admin-auth-state").textContent = `User ${a.username}, using ${where}.`;
+            } catch (err) {
+                $("#admin-auth-state").textContent = "Failed to load: " + err.message;
+            }
+        },
+
+        async changePassword(form) {
+            const f = form.elements;
+            const out = $("#password-result");
+            const say = (msg, ok) => { out.textContent = msg; out.className = "action-result " + (ok ? "action-ok" : "action-bad"); };
+            if (f.new.value !== f.repeat.value) {
+                say("The new passwords don't match", false);
+                f.repeat.focus();
+                return;
+            }
+            const btn = form.querySelector('button[type="submit"]');
+            btn.disabled = true;
+            try {
+                await postJSON("/api/admin/password", { current: f.current.value, new: f.new.value });
+                form.reset();
+                say("Password changed — log in again with the new one", true);
+                // The browser still holds the old password; the reload
+                // makes it ask for the new one.
+                setTimeout(() => location.reload(), 1500);
+            } catch (err) {
+                say(err.message, false);
+            } finally {
+                btn.disabled = false;
+            }
+        },
+    };
 
     // ── VPN Scout module ───────────────────────────────────────────────
     // Lazy-loaded on first tab click (scout.init). Owns its own polling
