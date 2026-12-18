@@ -14,7 +14,7 @@ VPN-клиент `sing-box` (XRAY-совместимый) для тревел-р
 ## Что есть
 
 **На роутере:**
-- `sing-box 1.14.9` (официальная сборка `linux-arm64-musl`; ставится и обновляется `deploy/update-sing-box.sh`, до 2026-12-17 был 1.13.11) с TUN-инбаундом + VLESS+Reality+Vision аутбаундом
+- `sing-box 1.14.9` своей сборки (`scripts/build-sing-box.sh`: исходник закреплён на коммите релизного тега, чистый Go, ~42 МБ вместо 87 МБ у официальной `linux-arm64-musl`); ставится `deploy/update-sing-box.sh <host>`. До 2026-12-17 был 1.13.11 с TUN-инбаундом + VLESS+Reality+Vision аутбаундом
 - procd init `/etc/init.d/sing-box` с командами `killswitch_on/off`, `bind_switch_on/off`, `*_status`
 - hotplug `/etc/hotplug.d/button/50-sing-box-switch` — sing-box следует физ. переключателю на корпусе, не мешая штатной WG/OVPN-логике GL.iNet
 - веб-панель `xray-panel-cli` на `http://<lan-ip>:9092/`

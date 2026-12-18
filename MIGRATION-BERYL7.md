@@ -112,7 +112,7 @@ ssh beryl7 'uci set wireless.MT7993_1_1.country=US; uci set wireless.MT7993_1_2.
 
 **Причина:** Xray ≥ 26.9.8 отклоняет Reality-клиентов без key share `X25519MLKEM768`, а sing-box 1.13.11 её из ClientHello вырезает ([sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520)). На flint2 Xray 26.11.9 стоит с 10.11 (`HOME-INFRA.md` §5.1e); последнее подключение Beryl в логах flint2 — 25.10, то есть поломка месяц оставалась незамеченной.
 
-**Лечение:** sing-box **1.14.9**, сборка `sing-box-1.14.9-linux-arm64-musl.tar.gz` (sha256 `798cc257…`). Скрипт `deploy/update-sing-box.sh <host>`: сверяет sha256, проверяет на роутере, что новый бинарь запускается и принимает живой конфиг, и только потом меняет; прежний бинарь и конфиг — в `/usr/share/sing-box-rollback/`.
+**Лечение:** sing-box **1.14.9**. 17.12 на Beryl 7 поставлена официальная сборка `sing-box-1.14.9-linux-arm64-musl.tar.gz` (sha256 архива `798cc257…`, бинарь 87 МБ). **С 18.12 `deploy/update-sing-box.sh` ставит свою сборку** (`scripts/build-sing-box.sh`, тот же коммит исходника, 42,5 МБ) — на Beryl AX она уже стоит (`UPGRADE-PLAN-4.11.0.md` §13.1), **на Beryl 7 пока официальная: при следующем включении `deploy/update-sing-box.sh beryl` + оба бэкапа**. Скрипт `deploy/update-sing-box.sh <host>`: сверяет sha256, проверяет на роутере, что новый бинарь запускается и принимает живой конфиг, и только потом меняет; прежний бинарь и конфиг — в `/usr/share/sing-box-rollback/`.
 
 **Грабли:**
 1. Сборка `linux-arm64` без суффикса линкуется с glibc → на OpenWrt `ash: sing-box: not found`. Брать только `-musl`.
