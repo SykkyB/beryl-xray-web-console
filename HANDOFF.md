@@ -41,6 +41,8 @@ iptables-mod-tproxy, kmod-ipt-tproxy, kmod-tun
 
 Вместо xray-core поставлен **`sing-box` 1.13.11**, кросс-собранный локально как статичный musl-совместимый бинарник (CGO disabled). Официальные релизы SagerNet линкуются с glibc (libcronet bundle) и на OpenWrt не работают.
 
+> **Обновление 2026-12-17:** стоит официальный **1.14.9** в сборке `linux-arm64-musl` (обычный `linux-arm64` по-прежнему glibc и не запускается). 1.13.11 перестал подключаться к Xray ≥ 26.9.8 — см. `MIGRATION-BERYL7.md` §9, обновление: `deploy/update-sing-box.sh`.
+
 Архитектура — в [README.md → Архитектура](README.md#архитектура). Кратко:
 
 - **TUN inbound** `sing-tun`, gvisor-stack, MTU 1400 (system stack на musl/OpenWrt молча дропает TCP).

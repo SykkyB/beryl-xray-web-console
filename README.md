@@ -14,7 +14,7 @@ VPN-клиент `sing-box` (XRAY-совместимый) для тревел-р
 ## Что есть
 
 **На роутере:**
-- `sing-box 1.13.x` (статичный musl-bin) с TUN-инбаундом + VLESS+Reality+Vision аутбаундом
+- `sing-box 1.14.9` (официальная сборка `linux-arm64-musl`; ставится и обновляется `deploy/update-sing-box.sh`, до 2026-12-17 был 1.13.11) с TUN-инбаундом + VLESS+Reality+Vision аутбаундом
 - procd init `/etc/init.d/sing-box` с командами `killswitch_on/off`, `bind_switch_on/off`, `*_status`
 - hotplug `/etc/hotplug.d/button/50-sing-box-switch` — sing-box следует физ. переключателю на корпусе, не мешая штатной WG/OVPN-логике GL.iNet
 - веб-панель `xray-panel-cli` на `http://<lan-ip>:9092/`
@@ -215,12 +215,10 @@ cp router/etc/sing-box/config.example.json router/etc/sing-box/config.json
 
 Кросс-компилирует панель (`GOOS=linux GOARCH=arm64 CGO_ENABLED=0`, ~6 МБ), заливает бинарник + init + конфиг-шаблон, **попутно отключает MPTCP** (см. [гoтча](#ограничения-и-гoтча)), и (пере)стартует сервис.
 
-При первой установке создаётся `/etc/xray-panel-cli/panel.yaml` из примера — нужно **поправить bcrypt-пароль** перед стартом:
+При первой установке создаётся `/etc/xray-panel-cli/panel.yaml` из примера. Пароль в нём не задан: вход `admin` / `admin`, сменить на вкладке **Administration** (хеш ляжет в `/etc/xray-panel-cli/auth.json`). Закрепить пароль файлом — `auth.password_bcrypt` в `panel.yaml` (`htpasswd -nbBC 12 admin 'mypassword' | cut -d: -f2`); пароль из панели важнее.
 
 ```sh
 ssh beryl
-# сгенерируй хеш: htpasswd -nbBC 12 admin 'mypassword' | cut -d: -f2
-vi /etc/xray-panel-cli/panel.yaml         # подставь password_bcrypt
 /etc/init.d/xray-panel-cli enable
 /etc/init.d/xray-panel-cli start
 ```

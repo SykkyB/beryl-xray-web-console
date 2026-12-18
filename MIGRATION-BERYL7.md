@@ -105,3 +105,44 @@ ssh beryl7 'uci set wireless.MT7993_1_1.country=US; uci set wireless.MT7993_1_2.
 - **Апгрейд:** Online, Keep Settings, 13:59:57 → 14:01:20. После: `scripts/restore-after-upgrade.sh` (сам долил `scans/`) → `deploy/install.sh beryl`; baseline идентичен; снапшот `beryl-mt3600be-20261125-100323Z` (4.9.2).
 - **Launcher на 4.9.2 работает без правок** (якоря `tunnels-container`/`add-tunnel-card`, RPC `switch-button.*`/`vpn-client.get_tunnel` те же). Но патч `gl_home.html` был возвращён в 14:02:41, а веб-морда открыта раньше → «панели не встали» до Cmd+Shift+R. Вывод: после прошивки сначала `deploy/install.sh`, потом restore-скрипт; UI открывать после патча.
 - Скрипт сообщества `gl-helper-triage.sh` 2.55 (`--check --no-report`) прогнан 25.11 16:34 на 4.9.2: **IOC=0**, «no gl-helper indicators found» — см. `HOME-INFRA.md` §5.1i.
+
+## 9. sing-box 1.14.9, починка VPN Scout, вкладка Administration (2026-12-17/18)
+
+**Симптом 17.12:** ни один профиль к `vpn.sys-lab.xyz:9443` не подключается, в `/var/log/sing-box.log` — `reality verification failed`. Ключ, short ID, UUID и часы совпадали, порт открыт, сервер обслуживал других клиентов.
+
+**Причина:** Xray ≥ 26.9.8 отклоняет Reality-клиентов без key share `X25519MLKEM768`, а sing-box 1.13.11 её из ClientHello вырезает ([sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520)). На flint2 Xray 26.11.9 стоит с 10.11 (`HOME-INFRA.md` §5.1e); последнее подключение Beryl в логах flint2 — 25.10, то есть поломка месяц оставалась незамеченной.
+
+**Лечение:** sing-box **1.14.9**, сборка `sing-box-1.14.9-linux-arm64-musl.tar.gz` (sha256 `798cc257…`). Скрипт `deploy/update-sing-box.sh <host>`: сверяет sha256, проверяет на роутере, что новый бинарь запускается и принимает живой конфиг, и только потом меняет; прежний бинарь и конфиг — в `/usr/share/sing-box-rollback/`.
+
+**Грабли:**
+1. Сборка `linux-arm64` без суффикса линкуется с glibc → на OpenWrt `ash: sing-box: not found`. Брать только `-musl`.
+2. Откатные копии не класть в `/root` и `/etc/xray-panel-cli` — оба каталога целиком уходят в бэкап (Pipeline 2/3), 35-мегабайтный бинарь раздувает каждый снапшот. Положены в `/usr/share/`.
+3. Перед апгрейдом Xray на flint2 проверять, что клиенты на sing-box (оба Beryl) его переживут.
+
+**VPN Scout (коммит `813415a`):**
+- пресеты kort0881: автор перенёс списки в `data/githubmirror/` → 404; адреса обновлены;
+- URL любого источника, включая пресеты, меняется кнопкой **Edit** (у пресета — **Default** для возврата);
+- **Upload**: .txt с компьютера, до 10 МБ, лежит в `/etc/xray-panel-cli/lists/`;
+- deep-проверка и тест задержки профиля считают туннель живым, если ответил Google **или** Яндекс — серверы в РФ, откуда Google недоступен, раньше отбрасывались;
+- скан, оборванный по hard timeout, больше не блокирует следующий;
+- `panel-rerender -import файл` — добавить профили по SSH, без пароля панели.
+
+Пока активен профиль, через который не открывается GitHub (например RU-1), источники с роутера не скачиваются — переключиться на профиль flint2 или включить «Pause active VPN tunnel during scan».
+
+**Вкладка Administration (коммит `51fa18c`):** смена пароля панели — текущий + новый дважды, ≥ 8 символов, действует сразу. Хеш в `/etc/xray-panel-cli/auth.json`, он важнее `auth.password_bcrypt` из `panel.yaml`; `panel.yaml` панель не пишет. Не задано нигде → `admin` / `admin` и жёлтый баннер. Забыли пароль: удалить `auth.json`, перезапустить панель. `auth.json` и `lists/` добавлены в keep-list и в `restore-after-upgrade.sh`. На Beryl 7 остался прежний пароль из `panel.yaml`.
+
+**Публичные профили, добавленные 18.12** (из ~43 тыс. уникальных серверов публичных списков, проверка из Грузии; серверы чужие и бесплатные — банки и важные аккаунты через них не открывать):
+
+| Профиль | Сервер | Что проверено |
+|---|---|---|
+| 🇷🇺 RU-1 (dobrotogether) | `cdn.dobrotogether.fun:443`, ws+tls | выход разный по сайтам: Москва `5.59.205.131` и Финляндия (Cloudflare); GitHub, YouTube, Госуслуги не открываются |
+| 🇷🇺 RU-2 (msk5.hopnode) | `9a7c6ct.msk5.hopnode.icu:443`, reality | открывает Яндекс/VK/Rutube/Ozon, зарубежное нет; выход по IP не подтверждён; медленный |
+| 🇬🇧 GB-1 (London) | `172.99.190.240:52014`, reality | Лондон, ~50 Мбит/с |
+| 🇺🇸 US-1 (Ashburn) | `5.161.29.23:443`, reality | Ашберн, ~30 Мбит/с |
+| 🇩🇪 DE-1 (Frankfurt) | `64.204.147.124:52014`, reality | Франкфурт, ~64 Мбит/с |
+
+Серверов с российским выходом в публичных списках почти нет: из ~1500 адресов в РФ рабочих два. Список `ru-sni` у kort0881 — это российский **SNI**, а не расположение сервера. Флаг в имени и страна по реестру RIPE расположение не доказывают — проверять выходной IP.
+
+**Откат панели:** `/usr/share/xray-panel-rollback-20261218/` (бинари до правок Scout и до Administration, `profiles.json` до каждого добавления).
+
+**Beryl AX (GL-MT3000) — НЕ сделано:** выключен. При включении (тот же `192.168.200.1`, вместе с Beryl 7 не подключать): `deploy/update-sing-box.sh beryl-ax` → `deploy/install.sh beryl-ax` → при необходимости профили через `panel-rerender -import`. Полную установку `update-sing-box.sh` пока не проходил — на Beryl 7 замена делалась руками теми же шагами.

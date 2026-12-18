@@ -65,6 +65,8 @@ etc/xray/config.json
 etc/xray-panel-cli/panel.yaml
 etc/xray-panel-cli/profiles.json
 etc/xray-panel-cli/sources.json
+etc/xray-panel-cli/auth.json
+etc/xray-panel-cli/lists
 etc/xray-panel-cli/scans
 etc/rclone/rclone.conf
 etc/beryl-backup.pass
@@ -88,6 +90,8 @@ KEEP_PATHS="
 /etc/xray-panel-cli/panel.yaml
 /etc/xray-panel-cli/profiles.json
 /etc/xray-panel-cli/sources.json
+/etc/xray-panel-cli/auth.json
+/etc/xray-panel-cli/lists/
 /etc/init.d/sing-box
 /etc/init.d/xray-panel-cli
 /etc/hotplug.d/button/50-sing-box-switch
@@ -217,7 +221,7 @@ ex() { [ -e "$1" ]; }
 
 echo "--- права"
 for f in /usr/bin/sing-box /usr/bin/xray-panel-cli /etc/init.d/sing-box /etc/init.d/xray-panel-cli /etc/hotplug.d/button/50-sing-box-switch /usr/sbin/beryl-config-backup /usr/sbin/gl-unhide-cn-menus; do ex "$f" && run chmod 755 "$f"; done
-for f in /etc/xray-panel-cli/panel.yaml /etc/xray-panel-cli/profiles.json /etc/xray-panel-cli/sources.json /etc/beryl-backup.pass /etc/rclone/rclone.conf; do ex "$f" && run chmod 600 "$f"; done
+for f in /etc/xray-panel-cli/panel.yaml /etc/xray-panel-cli/profiles.json /etc/xray-panel-cli/sources.json /etc/xray-panel-cli/auth.json /etc/beryl-backup.pass /etc/rclone/rclone.conf; do ex "$f" && run chmod 600 "$f"; done
 
 echo "--- /etc/sysupgrade.conf (keep-list)"
 for p in $KEEP_PATHS; do grep -qx "$p" /etc/sysupgrade.conf 2>/dev/null || run "echo '$p' >> /etc/sysupgrade.conf"; done
