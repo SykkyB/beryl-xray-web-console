@@ -145,4 +145,6 @@ ssh beryl7 'uci set wireless.MT7993_1_1.country=US; uci set wireless.MT7993_1_2.
 
 **Откат панели:** `/usr/share/xray-panel-rollback-20261218/` (бинари до правок Scout и до Administration, `profiles.json` до каждого добавления).
 
-**Beryl AX (GL-MT3000) — НЕ сделано:** выключен. При включении (тот же `192.168.200.1`, вместе с Beryl 7 не подключать): `deploy/update-sing-box.sh beryl-ax` → `deploy/install.sh beryl-ax` → при необходимости профили через `panel-rerender -import`. Полную установку `update-sing-box.sh` пока не проходил — на Beryl 7 замена делалась руками теми же шагами.
+**Beryl AX (GL-MT3000) — сделано 2026-12-18 ~12:15**, см. `UPGRADE-PLAN-4.11.0.md` §13: `deploy/update-sing-box.sh beryl-ax` → `deploy/install.sh beryl-ax` → `scripts/restore-after-upgrade.sh --host beryl-ax` (keep-list) → те же пять профилей через `panel-rerender -import`.
+
+**Бэкапы после всех правок (18.12):** Beryl 7 — `beryl-self-mt3600be-20261218-080427Z` (R2) и `beryl-mt3600be-20261218-080519Z` (Mac + R2); Beryl AX — `beryl-self-mt3000-20261218-081746Z` (R2) и `beryl-mt3000-20261218-081842Z` (Mac + R2). Снапшоты выросли с ~19,5 до ~37,5 МБ: sing-box 1.14.9 весит 87 МБ против 35 МБ у 1.13.11. Скрипты бэкапа править не пришлось — `/etc/xray-panel-cli/` и оба бинаря они берут целиком.

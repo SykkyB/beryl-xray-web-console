@@ -12,7 +12,10 @@
 # fails on OpenWrt with a misleading "not found".
 #
 # The new binary has to run and accept the live config before the old one is
-# touched. Previous binary + config: /usr/share/sing-box-rollback/.
+# touched. Previous config (and the previous binary, when the overlay has room
+# for both: Beryl AX with its 140 MB overlay doesn't) go to
+# /usr/share/sing-box-rollback/. The previous binary is also in every router
+# backup taken before the update (scripts/backup.sh).
 set -euo pipefail
 
 VERSION=1.14.9
@@ -36,22 +39,51 @@ curl -fL --progress-bar -o "$DIR/a.tgz" \
 echo "$SHA256  $DIR/a.tgz" | shasum -a 256 -c -
 tar -xzf "$DIR/a.tgz" -C "$DIR"
 
-echo ">>> staging"
-ssh "$TARGET" 'cat > /usr/bin/sing-box.new && chmod 755 /usr/bin/sing-box.new' < "$DIR/$NAME/sing-box"
+BIN="$DIR/$NAME/sing-box"
+BIN_SHA="$(shasum -a 256 "$BIN" | cut -d' ' -f1)"
 
-ssh "$TARGET" /bin/sh <<'REMOTE'
+# Try it from RAM first: nothing on flash changes if it can't run here.
+echo ">>> trying the new binary on $TARGET (in /tmp)"
+ssh "$TARGET" 'cat > /tmp/sing-box.new && chmod 755 /tmp/sing-box.new' < "$BIN"
+
+ssh "$TARGET" BIN_SHA="$BIN_SHA" /bin/sh <<'REMOTE'
 set -eu
-trap 'rm -f /usr/bin/sing-box.new' EXIT
-/usr/bin/sing-box.new version | head -1
+trap 'rm -f /tmp/sing-box.new /usr/bin/sing-box.new' EXIT
+NEW=/tmp/sing-box.new
 CONF=/etc/sing-box/config.json
 R=/usr/share/sing-box-rollback
-mkdir -p $R && chmod 700 $R
-if [ -f $CONF ]; then
-	/usr/bin/sing-box.new check -c $CONF
-	cp -p $CONF $R/config.json
+sum() { sha256sum "$1" | cut -d' ' -f1; }
+
+[ "$(sum $NEW)" = "$BIN_SHA" ] || { echo "checksum mismatch after upload" >&2; exit 1; }
+$NEW version | head -1
+[ ! -f $CONF ] || $NEW check -c $CONF
+
+kb() { du -k "$1" 2>/dev/null | cut -f1; }
+free_kb() { df -k /overlay | awk 'NR==2 {print $4}'; }
+new_kb=$(kb $NEW)
+old_kb=0; [ ! -f /usr/bin/sing-box ] || old_kb=$(kb /usr/bin/sing-box)
+# New and old binaries exist side by side until the final rename.
+if [ "$(free_kb)" -lt $((new_kb + 4096)) ]; then
+	echo "not enough space on /overlay: $(free_kb) KB free, need $((new_kb + 4096))" >&2
+	exit 1
 fi
-[ ! -f /usr/bin/sing-box ] || cp -p /usr/bin/sing-box $R/sing-box
+
+mkdir -p $R && chmod 700 $R
+[ ! -f $CONF ] || cp -p $CONF $R/config.json
+if [ "$old_kb" -gt 0 ]; then
+	if [ "$(free_kb)" -gt $((new_kb + old_kb + 20480)) ]; then
+		cp -p /usr/bin/sing-box $R/sing-box
+	else
+		rm -f $R/sing-box
+		echo "==> overlay too small to keep the old binary on the router; it is in the pre-update backups"
+	fi
+fi
+
+cp $NEW /usr/bin/sing-box.new
+chmod 755 /usr/bin/sing-box.new
+[ "$(sum /usr/bin/sing-box.new)" = "$BIN_SHA" ] || { echo "checksum mismatch on flash" >&2; exit 1; }
 mv /usr/bin/sing-box.new /usr/bin/sing-box
+sync
 # Only restart what was running: the side switch may be OFF on purpose.
 if pidof sing-box >/dev/null; then
 	/etc/init.d/sing-box restart
@@ -59,5 +91,6 @@ if pidof sing-box >/dev/null; then
 else
 	echo "==> installed (service was not running, left as is)"
 fi
+df -h /overlay | tail -1
 REMOTE
 echo ">>> done"
